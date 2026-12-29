@@ -1,0 +1,88 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>MailScope</title>
+<style>
+:root{--bg:#02040a;--panel:#0a1428;--line:#1b2d52;--cyan:#22e5ff;--text:#e6f1ff;--dim:#8ea3c4}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}
+main,header,footer{max-width:1040px;margin:auto;padding:20px 16px}
+header{font-weight:800;font-size:1.25rem;display:flex;gap:10px;align-items:center}
+svg{width:28px;height:28px;stroke:var(--cyan);fill:none;stroke-width:2}
+h1{font-size:clamp(1.8rem,5vw,3rem);line-height:1.15;margin-bottom:8px}h2{margin:32px 0 12px;font-size:1.2rem}
+p,small{color:var(--dim)}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0 10px}
+input[type=email]{flex:1 1 260px;font-size:1.15rem;padding:16px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px}
+button{flex:0 0 auto;font-weight:800;padding:16px 28px;background:var(--cyan);color:#021018;border:0;border-radius:6px;cursor:pointer}
+button:disabled{opacity:.5;cursor:wait}:focus-visible{outline:3px solid var(--cyan);outline-offset:2px}
+label{display:flex;gap:8px;color:var(--dim);font-size:.9rem}
+#msg{min-height:24px;margin:10px 0;color:var(--cyan)}
+.bar{height:4px;background:var(--line);overflow:hidden;visibility:hidden}
+.bar i{display:block;height:100%;width:35%;background:var(--cyan);animation:sweep 1.1s linear infinite}
+.scanning .bar{visibility:visible}.scanning .card{animation:pulse 1.2s ease-in-out infinite}
+@keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(290%)}}
+@keyframes pulse{50%{border-color:var(--cyan)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+.stats,.grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.stat,.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+.stat b{display:block;font-size:1.8rem;color:var(--cyan)}
+.grid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+.icon{display:inline-grid;place-items:center;width:40px;height:40px;border:1px solid var(--cyan);border-radius:8px;color:var(--cyan);font-weight:800;margin-right:10px}
+.status{display:block;font-weight:700;margin:10px 0 2px}
+.Confirmed{color:#3ddc97}.Possible{color:#ffc857}.Unknown{color:var(--dim)}.Notdetected{color:#7d9cff}
+a{color:var(--cyan)}.scroll{overflow-x:auto}
+table{width:100%;min-width:620px;border-collapse:collapse;font-size:.9rem}
+td,th{text-align:left;padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
+</style></head><body>
+<header><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="M17 17l5 5M7 9h8v5H7zM7 9l4 3 4-3"/></svg>MailScope</header>
+<main>
+<h1>See what your email reveals in public</h1>
+<p>Checks authorized sources only. No logins, password resets or sign-up probing.</p>
+<form id="form">
+<div class="row"><input id="email" type="email" required maxlength="254" placeholder="you@example.com" aria-label="Email address"><button id="go">SCAN EMAIL</button></div>
+<label><input id="consent" type="checkbox" required> This is my address, or I have permission to check it. It will be sent to Gravatar, GitHub and Have I Been Pwned (if configured), and its domain looked up in DNS.</label>
+</form>
+<div id="msg" role="status"></div><div class="bar"><i></i></div>
+<section id="summary" hidden><h2>Results for <span id="who"></span></h2><div class="stats" id="stats"></div><p id="src"></p></section>
+<h2>Services</h2><div class="grid" id="grid"></div>
+<section id="detail" hidden><h2>Details</h2><div class="scroll"><table><thead><tr><th>Service</th><th>Status</th><th>Evidence</th><th>Explanation</th><th>Source</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+</main>
+<footer><small>MailScope does not store or log your address. Breach data from <a href="https://haveibeenpwned.com/">Have I Been Pwned</a> (CC BY 4.0).</small></footer>
+<script>
+const $ = id => document.getElementById(id);
+const NAMES = 'Instagram TikTok Facebook Snapchat Discord Reddit Spotify Pinterest LinkedIn GitHub Google Microsoft'.split(' ');
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const link = url => { if (!/^https:\/\//.test(url || '')) return el('span', '-'); const a = el('a', 'View'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; };
+const cls = s => s.replace(' ', '');
+function card(r) {
+  const c = el('div', null, 'card');
+  c.append(el('span', r.name[0], 'icon'), el('strong', r.name),
+    el('span', r.status || 'Not scanned', 'status ' + cls(r.status || 'Unknown')),
+    el('small', r.status ? `Evidence: ${r.evidence}. ${r.note}` : 'Enter an email to check.'));
+  return c;
+}
+const blank = () => $('grid').replaceChildren(...NAMES.map(name => card({ name })));
+blank();
+$('form').onsubmit = async e => {
+  e.preventDefault();
+  $('go').disabled = true; document.body.classList.add('scanning');
+  $('summary').hidden = $('detail').hidden = true; blank();
+  $('msg').textContent = 'Querying sources...';
+  try {
+    const res = await fetch('/api/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: $('email').value, consent: $('consent').checked }) });
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.error);
+    const count = s => d.results.filter(r => r.status === s).length;
+    $('who').textContent = d.email; $('who').style.overflowWrap = 'anywhere';
+    $('stats').replaceChildren(...[['Services checked', d.results.length - count('Unknown')], ['Confirmed', count('Confirmed')],
+      ['Possible', count('Possible')], ['Unknown', count('Unknown')], ['Not detected', count('Not detected')]].map(([label, n]) => {
+      const s = el('div', label, 'stat'); s.prepend(el('b', n)); return s; }));
+    $('src').textContent = 'Sources: ' + Object.entries(d.sources).map(([k, v]) => `${k} ${v}`).join(', ');
+    $('grid').replaceChildren(...d.results.map(card));
+    $('rows').replaceChildren(...d.results.map(r => { const tr = el('tr'); const td = el('td'); td.append(link(r.url));
+      tr.append(el('td', r.name), el('td', r.status, cls(r.status)), el('td', r.evidence), el('td', r.note), td); return tr; }));
+    $('summary').hidden = $('detail').hidden = false;
+    $('msg').textContent = 'Scan complete.';
+  } catch (err) { $('msg').textContent = err.message || 'Cannot reach the server. Check that it is running.'; }
+  $('go').disabled = false; document.body.classList.remove('scanning');
+};
+</script></body></html>
